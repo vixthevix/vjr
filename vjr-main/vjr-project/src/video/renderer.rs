@@ -1,4 +1,6 @@
 
+use embassy_futures::join::join;
+
 use embedded_graphics_core::{
     prelude::RawData,
     pixelcolor::{
@@ -11,6 +13,7 @@ use crate::{
     video::{
         pusher::Pusher,
         scene::*,
+        sprite,
     },
     matrix::{
         camera::Camera,
@@ -18,10 +21,14 @@ use crate::{
     },
 };
 
-pub const DISPLAY_BUFFER_SIZE: usize = 10240;
+// use heapless::Vec;
+
 
 pub const DISPLAY_BUFFER_WIDTH : usize = 320;
 pub const DISPLAY_BUFFER_HEIGHT: usize = 16;
+const     DISPLAY_BUFFER_COUNT : usize = 15;
+
+pub const DISPLAY_BUFFER_SIZE: usize = DISPLAY_BUFFER_WIDTH * DISPLAY_BUFFER_HEIGHT * 2;
 
 #[macro_export]
 macro_rules! display_buffer_new {
@@ -55,7 +62,7 @@ impl<P: Pusher> Renderer<P> {
         }
     }
 
-    pub fn draw_scene(&mut self, scene: &mut Scene, camera: &Camera) {
+    pub async fn draw_scene(&mut self, scene: &mut Scene, camera: &Camera) {
         let mut buffer_swap = true;
         
         // Deconstruct self to access mutable references
@@ -63,26 +70,80 @@ impl<P: Pusher> Renderer<P> {
         
         // Create matrix to pass in
         let m = Matrix::mult_matrices(&scene.projection.get_matrix(), &camera.get_matrix());
+        
+        // To perform simultaneous DMA pushing and CPU rendering,
+        // we can use embassy Joins with buffer A and B
 
-        for chunk in 0..20 {
-            let mut cur_buffer = if buffer_swap { *buffer_a } else { *buffer_b };
-            let cur_y = (chunk * DISPLAY_BUFFER_HEIGHT) as u16;
-            
-            Self::fill_bg(&mut cur_buffer, scene.bg_colour);
-
-            unsafe {
-                for &sprite in &scene.sprites {
-                    (*sprite).draw(&mut cur_buffer, cur_y, &m);
-                }
+        // For each sprite in the scene, cache the vertex transformations.
+        // Since they are unchanged between chunk writes
+        let mut cache = [[(0 as i16, 0 as i16, 0 as u16, 0 as u16); sprite::SPRITE_CACHE_MAX]; SCENE_SPRITE_MAX as usize];
+        unsafe {
+            for (index, &sprite) in scene.sprites.iter().enumerate() {
+                (*sprite).gen_vertices(&mut cache[index], &m);
+                // cache[index] = (*sprite).gen_vertices(&m);
             }
+        }
+        
+
+        // Prime the current buffer (A)
+        Self::fill_bg(buffer_a, scene.bg_colour);
+        unsafe {
+            for (index, &sprite) in scene.sprites.iter().enumerate() {
+                (*sprite).draw(&cache[index], buffer_a, 0);
+            }
+        }
+        
+        // Prepare for pushing
+        pusher.prepare();
+
+        // Loop through alternating push and writes
+        // until penultimate chunk
+        for chunk in 1..DISPLAY_BUFFER_COUNT {
+            // Prepare buffers and y coords dependant on swap
+            // let read_y  = ((chunk - 1) * DISPLAY_BUFFER_HEIGHT) as u16;
+            let write_y = (chunk * DISPLAY_BUFFER_HEIGHT) as u16;
+
+            // Push and Write at the same time
             
-            // Draw pixels onto screen
-            pusher.push(&cur_buffer, cur_y);
+            match buffer_swap {
+                true => {
+                    join(
+                        pusher.push(buffer_a),
+                        async {
+                            Self::fill_bg(buffer_b, scene.bg_colour);
+                            unsafe {
+                                for (index, &sprite) in scene.sprites.iter().enumerate() {
+                                    (*sprite).draw(&cache[index], buffer_b, write_y);
+                                }
+                            }
+                        }
+                    ).await;
+                },
+                false => {
+                    join(
+                        pusher.push(buffer_b),
+                        async {
+                            Self::fill_bg(buffer_a, scene.bg_colour);
+                            unsafe {
+                                for (index, &sprite) in scene.sprites.iter().enumerate() {
+                                    (*sprite).draw(&cache[index], buffer_a, write_y);
+                                }
+                            }
+                        }
+                    ).await;
+                },
+            }
+
             
             // Double buffering swap
             buffer_swap = !buffer_swap;
         }
+
+        // Finally, push the final chunk just written
+        pusher.push(if buffer_swap { buffer_a } else { buffer_b }).await;
+        pusher.finish();
     }
+
     
     // General function for filling in a background colour
     fn fill_bg(buffer: &mut [u8; DISPLAY_BUFFER_SIZE], bg_colour: RGB) {

@@ -8,24 +8,33 @@
 #![deny(clippy::large_stack_frames)]
 
 use embassy_executor::Spawner;
-use embassy_time::{Duration, Timer, Ticker};
+use embassy_time::{Duration, Ticker, Instant};
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
 use esp_hal::timer::timg::TimerGroup;
 use log::info;
 
-use esp_hal::gpio::Output;
-
-use embassy_sync::{
-    channel::{
-        Channel,
-        Receiver,
-        Sender
+use embedded_graphics_core::{
+    pixelcolor::{
+        RgbColor, // Trait
+        Rgb565 as RGB, // We are only really dealing with rgb565
+        raw::RawU16,
     },
-    blocking_mutex::raw::NoopRawMutex
+    prelude::RawData
 };
 
-use embassy_futures::*;
+// use esp_hal::gpio::Output;
+
+//use embassy_sync::{
+//    channel::{
+//        Channel,
+//        Receiver,
+//        Sender
+//    },
+//    blocking_mutex::raw::NoopRawMutex
+//};
+
+//use embassy_futures::*;
 
 use static_cell::StaticCell;
 
@@ -44,7 +53,7 @@ use crate::{
         scene::*,
     },
     matrix::{
-        prelude::*,
+        // prelude::*,
         camera::*,
         projection::*,
     },
@@ -110,11 +119,26 @@ struct HomePusher<'a> {
 }
 
 impl<'a> Pusher for HomePusher<'a> {
-    fn push(&mut self, buffer: &[u8], y_offset: u16) {
+    fn prepare(&mut self) {
+        unsafe {
+            (*self.display).write_prepare();
+        }
+    }
+
+    // async fn push(&mut self, buffer: &[u8], y_offset: u16) {
+    async fn push(&mut self, buffer: &[u8]) {
         // Use SPI DMA to bush buffer to display.
         unsafe {
-            let display = self.display;
-            (*display).write_buffer(buffer, y_offset);
+            // let display = self.display;
+            // (*display).write_buffer(buffer, y_offset).await;
+            (*self.display).write_buffer(buffer).await;
+
+        }
+    }
+
+    fn finish(&mut self) {
+        unsafe {
+            (*self.display).write_finish();
         }
     }
 } 
@@ -133,6 +157,14 @@ impl<'a> HomePusher<'a> {
 
 // Static display buffer for command.
 display_cmd_buffer_new!(DISPLAY_CMD_BUFFER);
+
+// Images
+const APPLE_VIMG: &[u8] = include_bytes!("../files/images/appl.vimg");
+const CSM_VIMG  : &[u8] = include_bytes!("../files/images/csm_movie.vimg");
+const VFONT_VIMG     : &[u8] = include_bytes!("../files/fonts/v-font-small-2.vfont");
+
+// Fonts
+static FONT: StaticCell<Font<'static>> = StaticCell::new();
 
 #[allow(
     clippy::large_stack_frames,
@@ -192,7 +224,7 @@ async fn main(spawner: Spawner) {
     // Display setup
     let pinout      = display_pinout_new!(peripherals);
     let cmd_buffer  = display_cmd_buffer_init!(DISPLAY_CMD_BUFFER);
-    let dma_channel = peripherals.DMA_SPI2;
+    let dma_channel = peripherals.DMA_SPI3;
     let mut display = Display::new(pinout, dma_channel, cmd_buffer);
     
     // Direct communication with screen
@@ -200,43 +232,108 @@ async fn main(spawner: Spawner) {
     
     let mut renderer = Renderer::new(pusher);
     
-    // Construct our projection and camera
-    let projection = Projection::new_2D(1.0);
-    let camera     = Camera::new(0, 0, 0);
-    
-    // Setup a scene
-    let mut home_scene = Scene::new(Display::rgb(0, 0, 0), projection);
     
     // Setup some shapes
     let mut ngon = Ngon::new(32, Coord2D::new(160, 60), 45)
-        .with_outline(Display::rgb(255, 255, 255))
-        .with_fill(Display::rgb(220, 20, 60));
+        .with_colour(
+            Display::rgb(220, 20, 60),
+            Display::rgb(255, 255, 255)
+        );
 
     let mut triangle = Ngon::new(3, Coord2D::new(40, 30), 20)
-        .with_outline(Display::rgb(220, 20, 60)) 
-        .with_fill(Display::rgb(255, 255, 255)); 
+        .with_colour(
+            Display::rgb(255, 255, 255),
+            Display::rgb(220, 20, 60) 
+        );
     
-    // Add shapes to scene
+    // Proper triangle struct
+    let mut lt_moving_coord = Coord2D::new(75, 30);
+    let mut long_triangle = Triangle::new(
+        lt_moving_coord,
+        Coord2D::new(100, 69),
+        Coord2D::new(100, 90)
+    )
+        .with_colour(
+            Display::rgb(100, 30, 210),
+            Display::rgb(210, 30, 100)
+        );
+    
+    // Proper quad struct
+    let mut quad = Quad::new(Coord2D::new(67, 67), 10, 100)
+        .with_colour(
+            Display::rgb(45, 167, 1),
+            Display::rgb(100, 1, 240)
+        );
+    
+    // Proper image displayed
+    let mut image = Quad::new(Coord2D::new(200, 200), 67, 67)
+        // .with_texture(GOLDSHIP_VIMG);
+        .with_texture(APPLE_VIMG);
+    
+    let mut circle_image = Ngon::new(16, Coord2D::new(100, 100), 50)
+        //.with_texture(GOLDSHIP_VIMG);
+        .with_texture(CSM_VIMG);
+    
+    // Font and text displayed
+    let font: &'static Font<'static> = FONT.init(Font::new(VFONT_VIMG));
+    //let mut text = Text::new(&font, Coord2D::new(5, 50)).with_size(2.0).with_colour(RGB::YELLOW);
+    //text.set_str("Kill\nGreat\nJaggi");
+    
+    // On-screen FPS tracker
+    let mut fps_tracker = Text::new(&font, Coord2D::new(110, 0)).with_size(2.0).with_colour(RGB::WHITE);
+    fps_tracker.set_str("FPS: 00");
+    
+    // Construct our projection and camera
+    let projection = Projection::new_2D(1.0);
+    let camera     = Camera::new(0, 0, -50);
+    
+    // Setup a scene and add shapes
+    let mut home_scene = Scene::new(RGB::BLACK, projection);
     home_scene.add(&mut ngon);
     home_scene.add(&mut triangle);
+    home_scene.add(&mut long_triangle);
+    home_scene.add(&mut quad);
+    home_scene.add(&mut image);
+    home_scene.add(&mut circle_image);
+    // home_scene.add(&mut text);
+    home_scene.add(&mut fps_tracker);
 
     info!("{:#?}", ngon);
     
     // Rotational data
-    let angle = ANGLE_90 >> 4; // ~5 degrees
+    let angle = ANGLE_90 >> 3; // ~10 degrees
+    let counter_angle = ANGLE_360 - (angle >> 2);
     let pivot = Coord2D::new(160, 120);
+     
+    // Game ticker for set FPS
+    let fps = 30;
+    let mut ticks = Ticker::every(Duration::from_hz(fps));
     
-    // Game ticker for 60 FPS
-    let mut ticks = Ticker::every(Duration::from_hz(60));
-    
+    // Used for measuring FPS
+    let mut timer = Instant::now();
+    let mut cur_frames = 0;
+
     // Main loop
     loop {
         loop { // Home menu
             triangle.rotate_by(angle);
-            ngon.rotate_around(pivot, angle);
-            renderer.draw_scene(&mut home_scene, &camera);
+            circle_image.rotate_around(pivot, counter_angle);
+            circle_image.rotate_by(angle);
+
+            lt_moving_coord.x = (lt_moving_coord.x + 5) % 300;
+            long_triangle.move_vertex_to(1, lt_moving_coord);
             
+            renderer.draw_scene(&mut home_scene, &camera).await;
+            
+            cur_frames += 1;
+            if timer.elapsed().as_millis() >= 1000 {
+                text_set!(fps_tracker, "FPS: {}", cur_frames);
+                cur_frames = 0;
+                timer = Instant::now();
+            }
+
             ticks.next().await;
+            //embassy_futures::yield_now().await;
         }
         
 //        loop { // Background BIOS

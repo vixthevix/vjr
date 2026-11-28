@@ -1,175 +1,66 @@
     Checking vjr-project v0.1.0 (/home/vixthevix/Documents/code/personal/vjr/vjr-main/vjr-project)
-warning: unused import: `esp_hal::dma_buffers`
-  --> src/main.rs:19:5
+warning: unused imports: `prelude::RawData` and `raw::RawU16`
+  --> src/main.rs:21:9
    |
-19 | use esp_hal::dma_buffers;
-   |     ^^^^^^^^^^^^^^^^^^^^
+21 |         raw::RawU16,
+   |         ^^^^^^^^^^^
+22 |     },
+23 |     prelude::RawData
+   |     ^^^^^^^^^^^^^^^^
    |
    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-warning: unused import: `draw_target::DrawTarget`
-  --> src/main.rs:26:5
-   |
-26 |     draw_target::DrawTarget, // Trait
-   |     ^^^^^^^^^^^^^^^^^^^^^^^
+error[E0597]: `fps_int` does not live long enough
+   --> src/main.rs:329:47
+    |
+299 |     home_scene.add(&mut fps_tracker);
+    |     -------------------------------- argument requires that `fps_int` is borrowed for `'static`
+...
+329 |             text_set!(fps_tracker, "FPS: {}", fps_int);
+    |                                               ^^^^^^^ borrowed value does not live long enough
+...
+333 |         }
+    |         - `fps_int` dropped here while still borrowed
+    |
+    = note: this error originates in the macro `format_args` which comes from the expansion of the macro `text_set` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-warning: unused import: `crate::video::renderer::DISPLAY_BUFFER_SIZE`
- --> src/video/pusher.rs:4:5
-  |
-4 | use crate::video::renderer::DISPLAY_BUFFER_SIZE;
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-warning: unused import: `RgbColor`
- --> src/video/renderer.rs:5:9
-  |
-5 |         RgbColor, // Trait
-  |         ^^^^^^^^
-
-warning: unused import: `RgbColor`
- --> src/video/scene.rs:4:9
-  |
-4 |         RgbColor, // Trait
-  |         ^^^^^^^^
-
-warning: unused import: `crate::video::display::*`
-  --> src/video/sprite.rs:19:5
-   |
-19 | use crate::video::display::*;
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^
-
-warning: unreachable expression
-   --> src/main.rs:240:9
-    |
-234 | /         loop { // Home menu
-235 | |         
-236 | |             
-237 | |             renderer.draw_scene(&mut home_scene);
-238 | |         }
-    | |_________- any code following this expression is unreachable
-239 |           
-240 | /         loop { // Background BIOS
-241 | |             
-242 | |         }
-    | |_________^ unreachable expression
-    |
-    = note: `#[warn(unreachable_code)]` (part of `#[warn(unused)]`) on by default
-
-warning: unused variable: `spawner`
-   --> src/main.rs:183:15
-    |
-183 | async fn main(spawner: Spawner) {
-    |               ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_spawner`
-    |
-    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
-
-warning: unused variable: `triangle`
-   --> src/main.rs:227:9
-    |
-227 |     let triangle = Triangle::new_equilateral(Coord2D::new(160, 120), 10)
-    |         ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_triangle`
-
-error[E0624]: method `set_address_window` is private
-   --> src/video/display.rs:173:24
-    |
-173 |         self.interface.set_address_window(x1, y1, x2, y2).unwrap();
-    |                        ^^^^^^^^^^^^^^^^^^ private method
-    |
-   ::: /home/vixthevix/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/mipidsi-0.10.0/src/lib.rs:301:5
-    |
-301 |     fn set_address_window(&mut self, sx: u16, sy: u16, ex: u16, ey: u16) -> Result<(), DI::Error> {
-    |     --------------------------------------------------------------------------------------------- private method defined here
-
-error[E0599]: no method named `bus_mut` found for struct `mipidsi::Display<DI, MODEL, RST>` in the current scope
-   --> src/video/display.rs:176:38
-    |
-176 |         let spi_bus = self.interface.bus_mut();
-    |                                      ^^^^^^^ method not found in `Display<SpiInterface<'a, ..., ...>, ..., ...>`
-    |
-    = note: the full name for the type has been written to '/home/vixthevix/Documents/code/personal/vjr/vjr-main/vjr-project/target/xtensa-esp32-none-elf/debug/deps/vjr_project-49a066bb6cd4a7ff.long-type-9597648421797034304.txt'
-    = note: consider using `--verbose` to print the full type name to the console
+error[E0716]: temporary value dropped while borrowed
+    --> src/video/sprite.rs:1525:25
+     |
+1525 |         $target.set_fmt(format_args!($($arg)*))
+     |                         ^^^^^^^^^^^^^^^^^^^^^^- temporary value is freed at the end of this statement
+     |                         |
+     |                         creates a temporary value which is freed while still in use
+     |
+    ::: src/main.rs:299:5
+     |
+ 299 |     home_scene.add(&mut fps_tracker);
+     |     -------------------------------- argument requires that borrow lasts for `'static`
+...
+ 329 |             text_set!(fps_tracker, "FPS: {}", fps_int);
+     |             ------------------------------------------ in this macro invocation
+     |
+     = note: this error originates in the macro `text_set` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 warning: variable does not need to be mutable
-  --> src/video/renderer.rs:56:17
-   |
-56 |             let mut cur_buffer = if buffer_swap { &mut *buffer_a } else { &mut *buffer_b };
-   |                 ----^^^^^^^^^^
-   |                 |
-   |                 help: remove this `mut`
-   |
-   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+    --> src/video/sprite.rs:1499:13
+     |
+1499 |         let mut new = Self {
+     |             ----^^^
+     |             |
+     |             help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
 
-error[E0499]: cannot borrow `*buffer_a` as mutable more than once at a time
-  --> src/video/renderer.rs:56:51
-   |
-56 |             let mut cur_buffer = if buffer_swap { &mut *buffer_a } else { &mut *buffer_b };
-   |                                                   ^^^^^^^^^^^^^^ `*buffer_a` was mutably borrowed here in the previous iteration of the loop
-...
-64 |                     (*sprite).draw(cur_buffer, cur_y);
-   |                     --------------------------------- argument requires that `*buffer_a` is borrowed for `'static`
+warning: unused variable: `i`
+    --> src/video/sprite.rs:1583:14
+     |
+1583 |         for (i, c) in self.raw.chars().enumerate() {
+     |              ^ help: if this is intentional, prefix it with an underscore: `_i`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
 
-error[E0499]: cannot borrow `*buffer_b` as mutable more than once at a time
-  --> src/video/renderer.rs:56:75
-   |
-56 |             let mut cur_buffer = if buffer_swap { &mut *buffer_a } else { &mut *buffer_b };
-   |                                                                           ^^^^^^^^^^^^^^ `*buffer_b` was mutably borrowed here in the previous iteration of the loop
-...
-64 |                     (*sprite).draw(cur_buffer, cur_y);
-   |                     --------------------------------- argument requires that `*buffer_b` is borrowed for `'static`
-
-error[E0521]: borrowed data escapes outside of method
-  --> src/video/renderer.rs:64:21
-   |
-48 |     pub fn draw_scene(&mut self, scene: &mut Scene) {
-   |                       ---------
-   |                       |
-   |                       `self` is a reference that is only valid in the method body
-   |                       let's call the lifetime of this reference `'1`
-...
-64 |                     (*sprite).draw(cur_buffer, cur_y);
-   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |                     |
-   |                     `self` escapes the method body here
-   |                     argument requires that `'1` must outlive `'static`
-
-error[E0499]: cannot borrow `*cur_buffer` as mutable more than once at a time
-  --> src/video/renderer.rs:64:36
-   |
-64 |                     (*sprite).draw(cur_buffer, cur_y);
-   |                     ---------------^^^^^^^^^^--------
-   |                     |              |
-   |                     |              `*cur_buffer` was mutably borrowed here in the previous iteration of the loop
-   |                     argument requires that `*cur_buffer` is borrowed for `'static`
-
-error[E0502]: cannot borrow `*cur_buffer` as immutable because it is also borrowed as mutable
-  --> src/video/renderer.rs:68:25
-   |
-64 |                     (*sprite).draw(cur_buffer, cur_y);
-   |                     ---------------------------------
-   |                     |              |
-   |                     |              mutable borrow occurs here
-   |                     argument requires that `*cur_buffer` is borrowed for `'static`
-...
-68 |             pusher.push(cur_buffer, cur_y);
-   |                         ^^^^^^^^^^ immutable borrow occurs here
-
-warning: variable `meta_length` is assigned to, but never used
-   --> src/video/sprite.rs:184:13
-    |
-184 |         let mut meta_length: usize = 0;
-    |             ^^^^^^^^^^^^^^^
-    |
-    = note: consider using `_meta_length` instead
-
-warning: value assigned to `meta_length` is never read
-   --> src/video/sprite.rs:190:13
-    |
-190 |             meta_length += 1;
-    |             ^^^^^^^^^^^^^^^^
-    |
-    = help: maybe it is overwritten before being read?
-    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
-
-Some errors have detailed explanations: E0499, E0502, E0521, E0599, E0624.
-For more information about an error, try `rustc --explain E0499`.
-warning: `vjr-project` (bin "vjr-project") generated 12 warnings
-error: could not compile `vjr-project` (bin "vjr-project") due to 7 previous errors; 12 warnings emitted
+Some errors have detailed explanations: E0597, E0716.
+For more information about an error, try `rustc --explain E0597`.
+warning: `vjr-project` (bin "vjr-project") generated 3 warnings
+error: could not compile `vjr-project` (bin "vjr-project") due to 2 previous errors; 3 warnings emitted

@@ -72,22 +72,16 @@ impl Matrix {
         t.m[0]  = x;
         t.m[5]  = y;
         t.m[10] = z;
-        // t.set(0,  x);
-        // t.set(5,  y);
-        // t.set(10, z);
     
         self.mult_by_matrix(&t);
     }
 
-    pub fn translate(&mut self, x: isize, y: isize, z: isize) {
+    pub fn translate(&mut self, x: f32, y: f32, z: f32) {
         let mut t = Self::identity();
         
-        // t.set(12, x as f32);
-        // t.set(13, y as f32);
-        // t.set(14, z as f32);
-        t.m[12] = x as f32;
-        t.m[13] = y as f32;
-        t.m[14] = z as f32;
+        t.m[12] = x;
+        t.m[13] = y;
+        t.m[14] = z;
     
         self.mult_by_matrix(&t);
     }
@@ -140,7 +134,15 @@ impl Matrix {
         else {
             (out_x, out_y, out_z)
         }
-
+    }
+    
+    pub fn apply_to_vertex_2d(&self, x: f32, y: f32) -> (i16, i16) {
+        let (x_t, y_t, _) = self.apply_to_vertex(x, y, 0.0);
+        // Mapped to [-1, 1], so return to ([0, 360], [0, 240])
+        let x: i16 = ((x_t + 1.0) * 0.5 * 320.0) as i16; 
+        let y: i16 = ((1.0 - y_t) * 0.5 * 240.0) as i16; // Grows downwards
+        
+        (x, y)
     }
 }
 
