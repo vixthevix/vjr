@@ -42,18 +42,28 @@ use static_cell::StaticCell;
 pub mod video;
 pub mod trig;
 pub mod matrix;
+pub mod sdio;
 
 // vjr crates
 use crate::{
     video::{
-        display::*,
+        display::{
+            Display,
+            DisplayPinout,
+            DISPLAY_CMD_BUFFER_SIZE,
+        },
         sprite::*,
         renderer::*,
         pusher::*,
         scene::*,
     },
+    sdio::{
+        prelude::{
+            Sdio,
+            SdioPinout,
+        },
+    },
     matrix::{
-        // prelude::*,
         camera::*,
         projection::*,
     },

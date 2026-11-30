@@ -66,7 +66,7 @@ extern crate alloc;
 /*
 Container struct for pinout
 */
-pub struct PinOut<'a> {
+pub struct DisplayPinout<'a> {
     pub spi3: esp_hal::peripherals::SPI3  <'a>, 
     pub mosi: esp_hal::peripherals::GPIO23<'a>,
     pub sck : esp_hal::peripherals::GPIO18<'a>,
@@ -75,11 +75,11 @@ pub struct PinOut<'a> {
     pub dc  : esp_hal::peripherals::GPIO21<'a>,
 }
 
-// Macro for initialising a PinOut from peripheral pins.
+// Macro for initialising a DisplayPinout from peripheral pins.
 #[macro_export]
 macro_rules! display_pinout_new {
     ($p:expr) => {
-        PinOut {
+        DisplayPinout {
             spi3: $p.SPI3  ,
             mosi: $p.GPIO23,
             sck:  $p.GPIO18,
@@ -227,7 +227,7 @@ pub struct Display<'a> {
 
 impl<'a> Display<'a> {
     pub fn new<C: DmaChannel + SpiMasterDmaChannel<'a, AnySpi<'a>>>(
-        pinout     : PinOut<'a>,
+        pinout     : DisplayPinout<'a>,
         dma_channel: C,
         cmd_buffer : &'static mut [u8; DISPLAY_CMD_BUFFER_SIZE]
     ) -> Self {
