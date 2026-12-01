@@ -5,6 +5,11 @@ use esp_hal::{
         DriverMode,
         Async,
     },
+    gpio::{
+        Level,
+        Output,
+        OutputConfig
+    },
     peripherals::{
         Interrupt, 
         SDHOST,
@@ -17,6 +22,8 @@ use esp_hal::{
         ConfigError,
     }
 };
+
+use log::info;
 
 use embedded_hal_async::delay::DelayNs;
 
@@ -61,15 +68,17 @@ pub struct Sdio<'a> {
 }
 
 impl<'a> Sdio<'a> {
-    pub async fn new(controller: &'a SdHostController<'_>, pinout: SdioPinout<'a>) -> Result<Self, MmcError> {
+    pub async fn new(pinout: SdioPinout<'a>, controller: &'a SdHostController<'_>) -> Result<Self, MmcError> {
         // Use the controller to create a Slot, a configuration for SDIO that is generic.
         let slot = controller.slot(SlotConfig::default()).unwrap()
             .with_cmd(pinout.cmd)
             .with_clk(pinout.clk)
-            .with_card_detect(pinout.det)
+            // .with_card_detect(pinout.det)
             .with_data0(pinout.dat0)
             .into_async();
         
+        embassy_time::Timer::after_millis(250).await;
+        info!("card present: {}", slot.is_card_present());
         // For the block device, use embassy's Delay and 25 MHz Default bus speed
         let block_device = DefaultBlockDevice::new(slot, Delay, 25_000_000).await?; 
         

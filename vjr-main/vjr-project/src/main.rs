@@ -23,7 +23,14 @@ use embedded_graphics_core::{
     prelude::RawData
 };
 
-// use esp_hal::gpio::Output;
+use esp_hal::{
+    sdmmc,
+    gpio::{
+        Level,
+        Output,
+        OutputConfig,
+    }
+};
 
 //use embassy_sync::{
 //    channel::{
@@ -232,15 +239,15 @@ async fn main(spawner: Spawner) {
     ///////////////////////////////////////////////
     
     // Display setup
-    let pinout      = display_pinout_new!(peripherals);
-    let cmd_buffer  = display_cmd_buffer_init!(DISPLAY_CMD_BUFFER);
-    let dma_channel = peripherals.DMA_SPI3;
-    let mut display = Display::new(pinout, dma_channel, cmd_buffer);
-    
-    // Direct communication with screen
-    let pusher = HomePusher::new(&mut display);
-    
-    let mut renderer = Renderer::new(pusher);
+    // let pinout      = display_pinout_new!(peripherals);
+    // let cmd_buffer  = display_cmd_buffer_init!(DISPLAY_CMD_BUFFER);
+    // let dma_channel = peripherals.DMA_SPI3;
+    // let mut display = Display::new(pinout, dma_channel, cmd_buffer);
+    // 
+    // // Direct communication with screen
+    // let pusher = HomePusher::new(&mut display);
+    // 
+    // let mut renderer = Renderer::new(pusher);
     
     
     // Setup some shapes
@@ -293,6 +300,25 @@ async fn main(spawner: Spawner) {
     let mut fps_tracker = Text::new(&font, Coord2D::new(110, 0)).with_size(2.0).with_colour(RGB::WHITE);
     fps_tracker.set_str("FPS: 00");
     
+    // SD card setup
+    let _d0_pullup = Output::new(peripherals.GPIO22, Level::High, OutputConfig::default());  
+    embassy_time::Timer::after_millis(10).await;
+
+    let pinout      = sdio_pinout_new!(peripherals);
+    let controller  = sdmmc::SdHostController::new(peripherals.SDHOST, sdmmc::Config::default()).unwrap(); 
+    let mut sdio    = Sdio::new(pinout, &controller).await;
+    
+    // Just to check if we have an SD card inserted...
+    let mut sdio = match sdio {
+        Ok(device) => {
+            info!("SD card detected");
+            device
+        },
+        Err(error) => {
+            panic!("Cannot read SD card: {error:?}");
+        }
+    };
+
     // Construct our projection and camera
     let projection = Projection::new_2D(1.0);
     let camera     = Camera::new(0, 0, -50);
@@ -308,7 +334,7 @@ async fn main(spawner: Spawner) {
     // home_scene.add(&mut text);
     home_scene.add(&mut fps_tracker);
 
-    info!("{:#?}", ngon);
+    // info!("{:#?}", ngon);
     
     // Rotational data
     let angle = ANGLE_90 >> 3; // ~10 degrees
@@ -333,7 +359,7 @@ async fn main(spawner: Spawner) {
             lt_moving_coord.x = (lt_moving_coord.x + 5) % 300;
             long_triangle.move_vertex_to(1, lt_moving_coord);
             
-            renderer.draw_scene(&mut home_scene, &camera).await;
+            // renderer.draw_scene(&mut home_scene, &camera).await;
             
             cur_frames += 1;
             if timer.elapsed().as_millis() >= 1000 {
