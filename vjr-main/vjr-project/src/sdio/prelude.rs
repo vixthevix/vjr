@@ -1,4 +1,5 @@
 
+
 use esp_hal::{
     {
         DriverMode,
@@ -15,6 +16,18 @@ use esp_hal::{
         SlotConfig,
         ConfigError,
     }
+};
+
+use embedded_hal_async::delay::DelayNs;
+
+use embassy_time::Delay;
+
+use sdio::{
+    DefaultBlockDevice,
+    Addressable,
+    MmcBus,
+    MmcError,
+    sd::Card,
 };
 
 /*
@@ -40,15 +53,15 @@ macro_rules! sdio_pinout_new {
     };
 }
 
-pub type SdioInterface<'a> = Slot<'a, 1, Async>;
+// pub type SdioInterface = DefaultBlockDevice<T: Addressable, B: MmcBus, D: DelayNs>;
+pub type SdioInterface<T, B, D> = DefaultBlockDevice<T, B, D>;
 
 pub struct Sdio<'a> {
-    // controller: SdHostController<'a>,
-    interface: SdioInterface<'a>,
+    interface: SdioInterface<Card, Slot<'a, 1, Async>, Delay> 
 }
 
 impl<'a> Sdio<'a> {
-    pub fn new(controller: &'a SdHostController<'a>, pinout: SdioPinout<'a>) -> Self {
+    pub async fn new(controller: &'a SdHostController<'_>, pinout: SdioPinout<'a>) -> Result<Self, MmcError> {
         // Use the controller to create a Slot, a configuration for SDIO that is generic.
         let slot = controller.slot(SlotConfig::default()).unwrap()
             .with_cmd(pinout.cmd)
@@ -57,10 +70,14 @@ impl<'a> Sdio<'a> {
             .with_data0(pinout.dat0)
             .into_async();
         
-        Self {
-            // controller,
-            interface: slot,
-        }
+        // For the block device, use embassy's Delay and 25 MHz Default bus speed
+        let block_device = DefaultBlockDevice::new(slot, Delay, 25_000_000).await?; 
+        
+        Ok(
+            Self {
+                interface: block_device,
+            }
+        )
     }
 }
 
