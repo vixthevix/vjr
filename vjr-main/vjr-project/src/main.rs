@@ -238,16 +238,21 @@ async fn main(spawner: Spawner) {
     // VJR SETUP                                //
     ///////////////////////////////////////////////
     
+    // SD card setup
+    let pinout      = sdio_pinout_new!(peripherals);
+    let controller  = sdmmc::SdHostController::new(peripherals.SDHOST, sdmmc::Config::default()).unwrap(); 
+    let mut sdio    = Sdio::new(pinout, &controller).await;
+    
     // Display setup
-    // let pinout      = display_pinout_new!(peripherals);
-    // let cmd_buffer  = display_cmd_buffer_init!(DISPLAY_CMD_BUFFER);
-    // let dma_channel = peripherals.DMA_SPI3;
-    // let mut display = Display::new(pinout, dma_channel, cmd_buffer);
-    // 
-    // // Direct communication with screen
-    // let pusher = HomePusher::new(&mut display);
-    // 
-    // let mut renderer = Renderer::new(pusher);
+    let pinout      = display_pinout_new!(peripherals);
+    let cmd_buffer  = display_cmd_buffer_init!(DISPLAY_CMD_BUFFER);
+    let dma_channel = peripherals.DMA_SPI3;
+    let mut display = Display::new(pinout, dma_channel, cmd_buffer);
+    
+    // Direct communication with screen
+    let pusher = HomePusher::new(&mut display);
+    
+    let mut renderer = Renderer::new(pusher);
     
     
     // Setup some shapes
@@ -304,20 +309,33 @@ async fn main(spawner: Spawner) {
     let _d0_pullup = Output::new(peripherals.GPIO22, Level::High, OutputConfig::default());  
     embassy_time::Timer::after_millis(10).await;
 
-    let pinout      = sdio_pinout_new!(peripherals);
-    let controller  = sdmmc::SdHostController::new(peripherals.SDHOST, sdmmc::Config::default()).unwrap(); 
-    let mut sdio    = Sdio::new(pinout, &controller).await;
     
     // Just to check if we have an SD card inserted...
-    let mut sdio = match sdio {
-        Ok(device) => {
-            info!("SD card detected");
-            device
-        },
-        Err(error) => {
-            panic!("Cannot read SD card: {error:?}");
-        }
-    };
+    // let mut sdio = match sdio {
+    //     Ok(device) => {
+    //         info!("SD card detected");
+    //         device
+    //     },
+    //     Err(error) => {
+    //         info!("Cannot read SD card: {error:?}");
+    //     }
+    // };
+
+//    let mut sector0 = [0u8; 512];
+//    sdio.read(0, &mut sector0)
+//        .await
+//        .expect("Failed to read block 0");
+//
+//    // Bytes 510 and 511 must be 0x55, 0xAA on any valid MBR or FAT32 boot sector
+//    info!(
+//        "Block 0 signature: {:#04x} {:#04x}",
+//        sector0[510], sector0[511]
+//    );
+//
+//    // Check partition 1's starting LBA (bytes 454..458, little-endian)
+//    let part1_lba = u32::from_le_bytes(sector0[454..458].try_into().unwrap());
+//    let part1_type = sector0[450];
+//    info!("Partition 1 type: {:#04x}, start LBA: {}", part1_type, part1_lba);
 
     // Construct our projection and camera
     let projection = Projection::new_2D(1.0);
@@ -359,7 +377,7 @@ async fn main(spawner: Spawner) {
             lt_moving_coord.x = (lt_moving_coord.x + 5) % 300;
             long_triangle.move_vertex_to(1, lt_moving_coord);
             
-            // renderer.draw_scene(&mut home_scene, &camera).await;
+            renderer.draw_scene(&mut home_scene, &camera).await;
             
             cur_frames += 1;
             if timer.elapsed().as_millis() >= 1000 {
@@ -368,8 +386,8 @@ async fn main(spawner: Spawner) {
                 timer = Instant::now();
             }
 
-            ticks.next().await;
-            //embassy_futures::yield_now().await;
+            // ticks.next().await;
+            embassy_futures::yield_now().await;
         }
         
 //        loop { // Background BIOS

@@ -1,4 +1,4 @@
-
+// use core::error::Error;
 
 use esp_hal::{
     {
@@ -37,13 +37,25 @@ use sdio::{
     sd::Card,
 };
 
+use aligned::Aligned;
+use block_device_driver::BlockDevice;
+use block_device_adapters::BufStream;
+use embedded_fatfs::{
+    Error,
+    FileSystem, 
+    FsOptions, 
+    Dir,
+    NullTimeProvider,
+    LossyOemCpConverter,
+};
+
 /*
 Container struct for SDIO pinout
 */
 pub struct SdioPinout<'a> {
     pub cmd   : esp_hal::peripherals::GPIO15<'a>,
     pub clk   : esp_hal::peripherals::GPIO14<'a>,
-    pub det   : esp_hal::peripherals::GPIO27<'a>,
+    pub det   : esp_hal::peripherals::GPIO34<'a>,
     pub dat0  : esp_hal::peripherals::GPIO2 <'a>,
 }
 
@@ -54,21 +66,73 @@ macro_rules! sdio_pinout_new {
         SdioPinout {
             cmd   : $p.GPIO15,
             clk   : $p.GPIO14,
-            det   : $p.GPIO27,
+            det   : $p.GPIO34,
             dat0  : $p.GPIO2 ,
         }
     };
 }
+    
+async fn read_sector0<'a>(raw_reader: &mut DefaultBlockDevice<Card, Slot<'a, 1, Async>, Delay>, buffer: &mut [u8; 512]) -> Result<(), MmcError> {
+    // SDIO DMA requires 4-byte words and 4-divisible addresses, so we Align this buffer
+    let mut aligned_buffer = [Aligned([0u8; 512])];
+    raw_reader.read(0, &mut aligned_buffer).await?;
+    // Copy this over to our output buffer. For future, copy directly into an Aligned output
+    // buffer.
+    buffer.copy_from_slice(&*aligned_buffer[0]);
+    Ok(())
+}
+
+// Struct for defining an SD card Partition, after the MBR
+// Implements BlockDevice to be transformed into a BufStream, then FileSystem
+struct Partition<B> {
+    block_device: B,
+    offset: u32,
+}
+
+impl<B: BlockDevice<512>> BlockDevice<512> for Partition<B> {
+    type Error = B::Error;
+    type Align = B::Align;
+
+    // Required methods
+    async fn read(
+        &mut self,
+        block_address: u32,
+        data: &mut [Aligned<Self::Align, [u8; 512]>],
+    ) -> Result<(), Self::Error> {
+        self.block_device.read(block_address + self.offset, data).await?;
+        Ok(())
+    }
+    
+    async fn write(
+        &mut self,
+        block_address: u32,
+        data: &[Aligned<Self::Align, [u8; 512]>],
+    ) -> Result<(), Self::Error> {
+        self.block_device.write(block_address + self.offset, data).await?;
+        Ok(())
+    }
+    
+    async fn size(&mut self) -> Result<u64, Self::Error> {
+        let size = self.block_device.size().await?;
+        // We don't want the size of the MBR to be included, so we subtract it while clamping to
+        // u64::MAX
+        Ok(size.saturating_sub(u64::from(self.offset) * 512))
+    }
+}
 
 // pub type SdioInterface = DefaultBlockDevice<T: Addressable, B: MmcBus, D: DelayNs>;
-pub type SdioInterface<T, B, D> = DefaultBlockDevice<T, B, D>;
+// pub type SdioInterface<T, B, D> = DefaultBlockDevice<T, B, D>;
+
+type SdioBlockDevice<'a> = DefaultBlockDevice<Card, Slot<'a, 1, Async>, Delay>;
+type SdioStream<'a> = BufStream<Partition<SdioBlockDevice<'a>>, 512>;
+type SdioInterface<'a> = FileSystem<SdioStream<'a>, NullTimeProvider, LossyOemCpConverter>;
 
 pub struct Sdio<'a> {
-    interface: SdioInterface<Card, Slot<'a, 1, Async>, Delay> 
+    interface: SdioInterface<'a>, 
 }
 
 impl<'a> Sdio<'a> {
-    pub async fn new(pinout: SdioPinout<'a>, controller: &'a SdHostController<'_>) -> Result<Self, MmcError> {
+    pub async fn new(pinout: SdioPinout<'a>, controller: &'a SdHostController<'_>) -> Result<Self, &'static str> {
         // Use the controller to create a Slot, a configuration for SDIO that is generic.
         let slot = controller.slot(SlotConfig::default()).unwrap()
             .with_cmd(pinout.cmd)
@@ -80,14 +144,42 @@ impl<'a> Sdio<'a> {
         embassy_time::Timer::after_millis(250).await;
         info!("card present: {}", slot.is_card_present());
         // For the block device, use embassy's Delay and 25 MHz Default bus speed
-        let block_device = DefaultBlockDevice::new(slot, Delay, 25_000_000).await?; 
+        let mut block_device = DefaultBlockDevice::new(slot, Delay, 400_000).await.expect("Could not initialise block device"); 
+        
+        // Validate the block device for FAT32 correctness
+        // Sector 0 (also called Master Boot Record or MBR) holds the init of the filesystem.
+        let mut sector0 = [0u8; 512];
+        read_sector0(&mut block_device, &mut sector0).await.expect("Could not read MBR");
+        
+        // Signature check
+        if sector0[510] != 0x55 || sector0[511] != 0xaa {
+            return Err("FAT32 signature not present");
+        }
+
+        // Partition type and before-first-sector count
+        let partition_type = sector0[450];
+
+        // FAT SD cards are expected to have an MBR. We will support FAT12 -> FAT32
+        let partition_diff = match partition_type {
+            0x01 | 0x04 | 0x06 | 0x0b | 0x0c | 0x0e => u32::from_le_bytes(sector0[454..458].try_into().unwrap()),
+            _ => 0,
+        };
+         
+        // Build a Partition to create a FileSystem
+        let partition = Partition {
+            block_device,
+            offset: partition_diff,
+        };
+        let stream: BufStream<_, 512> = BufStream::new(partition);
+        let fs = FileSystem::new(stream, FsOptions::new()).await.expect("Could not mount file system on SD card");
         
         Ok(
             Self {
-                interface: block_device,
+                interface: fs,
             }
         )
     }
+
+    
+
 }
-
-

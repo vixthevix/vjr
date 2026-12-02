@@ -92,10 +92,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "block-device-adapters"
+version = "0.2.0"
+source = "git+https://github.com/MabezDev/embedded-fatfs#7961cd4eb64de51818d8cdda991713784fa98366"
+dependencies = [
+ "aligned",
+ "block-device-driver",
+ "embedded-io-async 0.7.0",
+]
+
+[[package]]
 name = "block-device-driver"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44c051592f59fe68053524b4c4935249b806f72c1f544cfb7abe4f57c3be258e"
+source = "git+https://github.com/MabezDev/embedded-fatfs#7961cd4eb64de51818d8cdda991713784fa98366"
 dependencies = [
  "aligned",
 ]
@@ -569,6 +578,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e9d2e857f87ac832df68fa498d18ddc679175cf3d2e4aa893988e5601baf9438"
 dependencies = [
  "nb 1.1.0",
+]
+
+[[package]]
+name = "embedded-fatfs"
+version = "0.1.0"
+source = "git+https://github.com/MabezDev/embedded-fatfs#7961cd4eb64de51818d8cdda991713784fa98366"
+dependencies = [
+ "bitflags",
+ "embedded-io-async 0.7.0",
 ]
 
 [[package]]
@@ -2132,6 +2150,7 @@ name = "vjr-project"
 version = "0.1.0"
 dependencies = [
  "aligned",
+ "block-device-adapters",
  "block-device-driver",
  "critical-section",
  "display-interface-spi",
@@ -2140,6 +2159,7 @@ dependencies = [
  "embassy-net",
  "embassy-sync 0.8.0",
  "embassy-time",
+ "embedded-fatfs",
  "embedded-graphics-core",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
