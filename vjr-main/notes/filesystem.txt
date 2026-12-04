@@ -1,0 +1,77 @@
+#########################
+# WHAT IS A FILESYSTEM? #
+#########################
+
+A filesystem is a specific organization of data within a data storage device, such that data is organized into files.
+Without a filesystem, programs could access a data storage device in incompatible ways that can lead to data
+corruption, loss and fighting.
+
+There are many kinds of filesystems:
+	FAT   - File Allocation Table, comes in multiple sizes and is old.
+	exFAT - Newer version of FAT
+	NTFS  - Windows default
+	APFS  - Apple default
+	ext4  - Popular for Linux overall.
+	ZFS   - Popular in servers
+
+We will be using the UNIX definition of a file, which can be basically anything with input and output. 
+This includes:
+	- Text files
+	- Folders
+	- Sockets
+	- Program binaries + executables
+	- MultiMedia (images, audio etc.)
+
+
+
+#########################
+# SD STORAGE FILESYSTEM #
+#########################
+
+The SD card specification defines the following default filesystems based on storage size:
+	- ..2GB     => FAT12, FAT16
+	- 2GB..32GB => FAT32
+	- 32GB..    => exFAT
+
+Furthermore, the SD card specification requires that the SD card is formatted with a Master Boot Record (see below).
+
+For the dissertation scope of the project, we will be exclusively using the FAT filesystem for all sizes, excluding
+exFAT. This is due to async library support which is awesome.
+
+
+######################
+# MASTER BOOT RECORD #
+######################
+
+A Master Boot Record (MBR) is a type of boot sector in the first block of a storage device i.e. SD card.
+Basically, its the very first thing in the Flash storage.
+It is very old, originating in 1983 with the IBM PC DOS.
+
+The MBR holds information on:
+	- How blocks (512 byte chunks) are divided into partitions.
+	- Each partition entry information.
+	- Bootstrapping code for firmware (don't think we're gonna need this)
+	- Disk timestamp and signature
+
+The MBR signature is ALWAYS 0x55AA.
+
+A partition entry describes its allocated data partition; the MBR limits the number of partitions to 4.
+An entry is 16 bytes, and for the purposes of the project, it contains:
+	- The partition type (WHAT FILESYSTEM WE ARE USING)
+	- The offset of the first absolute sector in the partition (WHERE TO START READING DATA FROM)
+
+Assume that the SD card only has one partition, which makes it obvious to work with.
+
+The MBR has a ton of things, but for the project, we only really care about reading data directly off the SD card.
+No bootstrapping or anything.
+
+################################
+# MORE ON FAT AND MASS STORAGE #
+################################
+
+The File Allocation Table (FAT) filesystem was developed in 1977 (old!) to be used on floppy disks.
+Nowadays, it can be used pretty much everywhere, and is perfect for embedded development.
+Comes in a variety of sizes as stated before.
+
+Read this lowkey
+https://elm-chan.org/docs/fat_e.html
