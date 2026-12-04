@@ -27,6 +27,8 @@ use log::info;
 
 use embedded_hal_async::delay::DelayNs;
 
+use embedded_io_async::Read;
+
 use embassy_time::Delay;
 
 use sdio::{
@@ -142,7 +144,7 @@ impl<'a> Sdio<'a> {
             .into_async();
         
         embassy_time::Timer::after_millis(250).await;
-        info!("card present: {}", slot.is_card_present());
+        // info!("card present: {}", slot.is_card_present());
         // For the block device, use embassy's Delay and 25 MHz Default bus speed
         let mut block_device = DefaultBlockDevice::new(slot, Delay, 400_000).await.expect("Could not initialise block device"); 
         
@@ -180,6 +182,35 @@ impl<'a> Sdio<'a> {
         )
     }
 
-    
+    pub async fn read(&mut self, filename: &str, write_buffer: &mut [u8]) -> Result<usize, &'static str> {
+        // Get the root directory and look into it
+        let mut file = self.interface.root_dir().open_file(filename).await.expect("Could not open file");
+        
+        // Use a stream like thing to read up to the size of the write_buffer
+        // Since we limited our BufStream to 512 bytes at a time, we will read until we have filled
+        // up the buffer
+        let mut total = 0;
+        while total < write_buffer.len() {
+            match file.read(write_buffer).await {
+                Ok(0) => break,
+                Ok(n) => total += n,
+                Err(error) => return Err("Failed to read file"),
+            }
+        }
+
+        Ok(total)
+    }
+
+    // Debug command for printing to terminal output
+    pub async fn ls(&mut self) -> Result<(), &'static str> {
+        let root = self.interface.root_dir();
+        let mut iter = root.iter();
+        while let Some(r) = iter.next().await {
+            let e = r.expect("Could not read current ls iterator value");
+            info!("{} ({} bytes)", str::from_utf8(e.short_file_name_as_bytes()).expect("Could not read file name"), e.len());
+        }
+        
+        Ok(())
+    }
 
 }

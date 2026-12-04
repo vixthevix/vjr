@@ -29,6 +29,9 @@ use esp_hal::{
         Level,
         Output,
         OutputConfig,
+        Input,
+        InputConfig,
+        Pull,
     }
 };
 
@@ -197,7 +200,7 @@ async fn main(spawner: Spawner) {
     
     // Set up ESP32 pins
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
-    let peripherals = esp_hal::init(config);
+    let mut peripherals = esp_hal::init(config);
     
     // Allocate a heap (unused)
     // esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 98768);
@@ -239,20 +242,54 @@ async fn main(spawner: Spawner) {
     ///////////////////////////////////////////////
     
     // SD card setup
+    
+    let d0_before = Input::new(
+        peripherals.GPIO2.reborrow(),
+        InputConfig::default().with_pull(Pull::None),
+    )
+    .level();
+    
+    let _d0_pullup = Output::new(peripherals.GPIO22, Level::High, OutputConfig::default());  
+    embassy_time::Timer::after_millis(10).await;
+
+    // 3. Check idle levels on CMD (breakout 47k pull-up) and DAT0 (470 ohm to GPIO22)
+    let cmd_idle = Input::new(
+        peripherals.GPIO15.reborrow(),
+        InputConfig::default().with_pull(Pull::None),
+    )
+    .level();
+    let d0_after = Input::new(
+        peripherals.GPIO2.reborrow(),
+        InputConfig::default().with_pull(Pull::None),
+    )
+    .level();
+
+    info!(
+        "Bus probe | CMD(15): {:?} | D0 before: {:?} | D0 after: {:?}",
+        cmd_idle, d0_before, d0_after
+    );
+    
     let pinout      = sdio_pinout_new!(peripherals);
     let controller  = sdmmc::SdHostController::new(peripherals.SDHOST, sdmmc::Config::default()).unwrap(); 
-    let mut sdio    = Sdio::new(pinout, &controller).await;
+    let mut sdio    = Sdio::new(pinout, &controller).await.unwrap();
     
+    info!("YAYYY");
+    // Read a file!
+    sdio.ls().await.unwrap();
+    let mut file_contents = [0u8; 512];
+    sdio.read("Satoru_Gojo.speech", &mut file_contents).await.unwrap();
+    info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
+
     // Display setup
-    let pinout      = display_pinout_new!(peripherals);
-    let cmd_buffer  = display_cmd_buffer_init!(DISPLAY_CMD_BUFFER);
-    let dma_channel = peripherals.DMA_SPI3;
-    let mut display = Display::new(pinout, dma_channel, cmd_buffer);
-    
-    // Direct communication with screen
-    let pusher = HomePusher::new(&mut display);
-    
-    let mut renderer = Renderer::new(pusher);
+    // let pinout      = display_pinout_new!(peripherals);
+    // let cmd_buffer  = display_cmd_buffer_init!(DISPLAY_CMD_BUFFER);
+    // let dma_channel = peripherals.DMA_SPI3;
+    // let mut display = Display::new(pinout, dma_channel, cmd_buffer);
+    // 
+    // // Direct communication with screen
+    // let pusher = HomePusher::new(&mut display);
+    // 
+    // let mut renderer = Renderer::new(pusher);
     
     
     // Setup some shapes
@@ -305,9 +342,6 @@ async fn main(spawner: Spawner) {
     let mut fps_tracker = Text::new(&font, Coord2D::new(110, 0)).with_size(2.0).with_colour(RGB::WHITE);
     fps_tracker.set_str("FPS: 00");
     
-    // SD card setup
-    let _d0_pullup = Output::new(peripherals.GPIO22, Level::High, OutputConfig::default());  
-    embassy_time::Timer::after_millis(10).await;
 
     
     // Just to check if we have an SD card inserted...
@@ -377,7 +411,7 @@ async fn main(spawner: Spawner) {
             lt_moving_coord.x = (lt_moving_coord.x + 5) % 300;
             long_triangle.move_vertex_to(1, lt_moving_coord);
             
-            renderer.draw_scene(&mut home_scene, &camera).await;
+            // renderer.draw_scene(&mut home_scene, &camera).await;
             
             cur_frames += 1;
             if timer.elapsed().as_millis() >= 1000 {
