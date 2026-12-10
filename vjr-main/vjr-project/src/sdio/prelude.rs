@@ -27,7 +27,12 @@ use log::info;
 
 use embedded_hal_async::delay::DelayNs;
 
-use embedded_io_async::Read;
+use embedded_io_async::{
+    Read, Write, Seek,
+    SeekFrom::{
+        Start, End,
+    }
+};
 
 use embassy_time::Delay;
 
@@ -125,9 +130,10 @@ impl<B: BlockDevice<512>> BlockDevice<512> for Partition<B> {
 // pub type SdioInterface = DefaultBlockDevice<T: Addressable, B: MmcBus, D: DelayNs>;
 // pub type SdioInterface<T, B, D> = DefaultBlockDevice<T, B, D>;
 
-type SdioBlockDevice<'a> = DefaultBlockDevice<Card, Slot<'a, 1, Async>, Delay>;
-type SdioStream<'a> = BufStream<Partition<SdioBlockDevice<'a>>, 512>;
-type SdioInterface<'a> = FileSystem<SdioStream<'a>, NullTimeProvider, LossyOemCpConverter>;
+type SdioBlockDevice<'a>  = DefaultBlockDevice<Card, Slot<'a, 1, Async>, Delay>;
+type SdioStream<'a>       = BufStream<Partition<SdioBlockDevice<'a>>, 512>;
+type SdioInterface<'a>    = FileSystem<SdioStream<'a>, NullTimeProvider, LossyOemCpConverter>;
+type SdioFile<'file, 'hw> = embedded_fatfs::File<'file, SdioStream<'hw>, NullTimeProvider, LossyOemCpConverter>;
 
 pub struct Sdio<'a> {
     interface: SdioInterface<'a>, 
@@ -182,23 +188,40 @@ impl<'a> Sdio<'a> {
         )
     }
 
-    pub async fn read(&mut self, filename: &str, write_buffer: &mut [u8]) -> Result<usize, &'static str> {
-        // Get the root directory and look into it
-        let mut file = self.interface.root_dir().open_file(filename).await.expect("Could not open file");
-        
-        // Use a stream like thing to read up to the size of the write_buffer
-        // Since we limited our BufStream to 512 bytes at a time, we will read until we have filled
-        // up the buffer
-        let mut total = 0;
-        while total < write_buffer.len() {
-            match file.read(write_buffer).await {
-                Ok(0) => break,
-                Ok(n) => total += n,
-                Err(error) => return Err("Failed to read file"),
-            }
-        }
+    pub async fn open_file(&self, filename: &str) -> Result<File<'_, 'a>, &'static str> {
+        // Open an embeddedfs file as the interface
+        let interface = self.interface.root_dir().open_file(filename).await.expect("Could not open file");
 
-        Ok(total)
+        // Store the name, limiting to 64 characters
+        let mut name = [0u8; 64];
+        let name_len = filename.len().min(name.len()); 
+        name[..name_len].copy_from_slice(&filename.as_bytes()[..name_len]);
+
+        Ok(
+            File {
+                interface,
+                name,
+                name_len: name_len as u8,
+            }
+        )
+    }
+
+    pub async fn create_file(&self, filename: &str) -> Result<File<'_, 'a>, &'static str> {
+        // Create a new file with this name
+        let interface = self.interface.root_dir().create_file(filename).await.expect("Could not create file");
+        
+        // Store the name, limiting to 64 characters
+        let mut name = [0u8; 64];
+        let name_len = filename.len().min(name.len()); 
+        name[..name_len].copy_from_slice(&filename.as_bytes()[..name_len]);
+
+        Ok(
+            File {
+                interface,
+                name,
+                name_len: name_len as u8,
+            }
+        )
     }
 
     // Debug command for printing to terminal output
@@ -213,4 +236,69 @@ impl<'a> Sdio<'a> {
         Ok(())
     }
 
+}
+
+#[derive(Copy, Clone, PartialEq)]
+pub enum WriteMode {
+    Overwrite,
+    Append,
+}
+
+// Custom file abstraction for more direct file IO
+pub struct File<'file, 'hw> {
+    interface: SdioFile<'file, 'hw>,
+    name: [u8; 64],
+    name_len: u8,
+}
+
+impl<'file, 'hw> File<'file, 'hw> {
+    pub fn name(&self) -> &[u8] {
+        &self.name[..self.name_len as usize]
+    }
+
+    pub async fn read(&mut self, buffer: &mut [u8]) -> Result<usize, &'static str> {
+        // Set reading to be done from start of file
+        self.interface.seek(Start(0)).await.expect("Failed to seek file");
+        
+        // Begin reading the file into the buffer, up to the size of the buffer
+        let mut total = 0;
+        while total < buffer.len() {
+            match self.interface.read(&mut buffer[total..]).await {
+                Ok(0) => break,
+                Ok(n) => total += n,
+                Err(error) => return Err("Failed to read file"),
+            }
+        }
+        
+        // Return total bytes read
+        Ok(total)
+    }
+    
+    pub async fn write(&mut self, buffer: &[u8], mode: WriteMode) -> Result<usize, &'static str> {
+        // Set Seek based on mode
+        match mode {
+            WriteMode::Overwrite => { self.interface.seek(Start(0)).await.expect("Failed to seek file"); },
+            WriteMode::Append    => { self.interface.seek(End(0))  .await.expect("Failed to seek file"); },
+        }
+        
+        let mut total = 0;
+        while total < buffer.len() {
+            match self.interface.write(&buffer[total..]).await {
+                Ok(0) => break,
+                Ok(n) => total += n,
+                Err(error) => return Err("Failed to read file"),
+            }
+        }
+        
+        // If writing less data than before, remove it by truncation.
+        if mode == WriteMode::Overwrite {
+            self.interface.truncate().await.expect("Failed to truncate file");
+        }
+        
+        // Flush to clear 512 byte cache
+        self.interface.flush().await.expect("Failed to flush file");
+
+        // Return total bytes read
+        Ok(total)
+    }
 }

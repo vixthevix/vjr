@@ -71,6 +71,7 @@ use crate::{
         prelude::{
             Sdio,
             SdioPinout,
+            WriteMode,
         },
     },
     matrix::{
@@ -277,7 +278,15 @@ async fn main(spawner: Spawner) {
     // Read a file!
     sdio.ls().await.unwrap();
     let mut file_contents = [0u8; 512];
-    sdio.read("Satoru_Gojo.speech", &mut file_contents).await.unwrap();
+    let mut file = sdio.open_file("test_file.txt").await.unwrap();
+    file.read(&mut file_contents).await.unwrap();
+    info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
+    
+    // Write a file
+    let mut file = sdio.open_file("greatjaggi.gif").await.unwrap();
+    file.write(b"WE,NEED,TO,KILL,GREAT,JAGGI,", WriteMode::Append).await.unwrap();
+    let mut file_contents = [0u8; 512];
+    file.read(&mut file_contents).await.unwrap();
     info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
 
     // Display setup
@@ -329,7 +338,7 @@ async fn main(spawner: Spawner) {
         // .with_texture(GOLDSHIP_VIMG);
         .with_texture(APPLE_VIMG);
     
-    let mut circle_image = Ngon::new(16, Coord2D::new(100, 100), 50)
+    let mut circle_image = Ngon::new(16, Coord2D::new(200, 100), 50)
         //.with_texture(GOLDSHIP_VIMG);
         .with_texture(CSM_VIMG);
     
@@ -404,12 +413,12 @@ async fn main(spawner: Spawner) {
     // Main loop
     loop {
         loop { // Home menu
-            triangle.rotate_by(angle);
-            circle_image.rotate_around(pivot, counter_angle);
-            circle_image.rotate_by(angle);
+            // triangle.rotate_by(angle);
+            // circle_image.rotate_around(pivot, counter_angle);
+            // circle_image.rotate_by(angle);
 
-            lt_moving_coord.x = (lt_moving_coord.x + 5) % 300;
-            long_triangle.move_vertex_to(1, lt_moving_coord);
+            // lt_moving_coord.x = (lt_moving_coord.x + 5) % 300;
+            // long_triangle.move_vertex_to(1, lt_moving_coord);
             
             // renderer.draw_scene(&mut home_scene, &camera).await;
             
@@ -420,8 +429,8 @@ async fn main(spawner: Spawner) {
                 timer = Instant::now();
             }
 
-            // ticks.next().await;
-            embassy_futures::yield_now().await;
+            ticks.next().await;
+            // embassy_futures::yield_now().await;
         }
         
 //        loop { // Background BIOS
