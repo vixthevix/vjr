@@ -73,6 +73,7 @@ use crate::{
             SdioPinout,
             WriteMode,
         },
+        asset::*
     },
     matrix::{
         camera::*,
@@ -242,52 +243,40 @@ async fn main(spawner: Spawner) {
     // VJR SETUP                                //
     ///////////////////////////////////////////////
     
-    // SD card setup
-    
-    let d0_before = Input::new(
-        peripherals.GPIO2.reborrow(),
-        InputConfig::default().with_pull(Pull::None),
-    )
-    .level();
-    
-    let _d0_pullup = Output::new(peripherals.GPIO22, Level::High, OutputConfig::default());  
+    // SD card setup    
+    let _d0_pullup = Output::new(peripherals.GPIO22, Level::High, OutputConfig::default());
     embassy_time::Timer::after_millis(10).await;
-
-    // 3. Check idle levels on CMD (breakout 47k pull-up) and DAT0 (470 ohm to GPIO22)
-    let cmd_idle = Input::new(
-        peripherals.GPIO15.reborrow(),
-        InputConfig::default().with_pull(Pull::None),
-    )
-    .level();
-    let d0_after = Input::new(
-        peripherals.GPIO2.reborrow(),
-        InputConfig::default().with_pull(Pull::None),
-    )
-    .level();
-
-    info!(
-        "Bus probe | CMD(15): {:?} | D0 before: {:?} | D0 after: {:?}",
-        cmd_idle, d0_before, d0_after
-    );
-    
     let pinout      = sdio_pinout_new!(peripherals);
     let controller  = sdmmc::SdHostController::new(peripherals.SDHOST, sdmmc::Config::default()).unwrap(); 
     let mut sdio    = Sdio::new(pinout, &controller).await.unwrap();
     
-    info!("YAYYY");
+    info!("SD card loaded properly");
+    
+    // Load up an arena to read files into
+    let mut arena = [0u8; 512 * 4];
+    let mut assets = AssetArena::from(&mut arena);
+
+
     // Read a file!
     sdio.ls().await.unwrap();
-    let mut file_contents = [0u8; 512];
-    let mut file = sdio.open_file("test_file.txt").await.unwrap();
-    file.read(&mut file_contents).await.unwrap();
+    // let mut file = sdio.open_file("test_file.txt").await.unwrap();
+    // file.read(&mut file_contents).await.unwrap();
+    
+    let mut file_contents = sdio
+        .open_file("test_file.txt").await.unwrap()
+        .read_to_arena(&mut assets).await.unwrap();
+    
     info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
     
     // Write a file
     let mut file = sdio.open_file("greatjaggi.gif").await.unwrap();
-    file.write(b"WE,NEED,TO,KILL,GREAT,JAGGI,", WriteMode::Append).await.unwrap();
-    let mut file_contents = [0u8; 512];
+    // file.write(b"WE,NEED,TO,KILL,GREAT,JAGGI,", WriteMode::Append).await.unwrap();
+    let mut file_contents = assets.alloc(512).unwrap();
     file.read(&mut file_contents).await.unwrap();
     info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
+    
+    // Create a file
+    let _ = sdio.create_file("save_1.bin").await.unwrap();
 
     // Display setup
     // let pinout      = display_pinout_new!(peripherals);

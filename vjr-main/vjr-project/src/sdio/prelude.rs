@@ -56,6 +56,8 @@ use embedded_fatfs::{
     LossyOemCpConverter,
 };
 
+use crate::AssetArena;
+
 /*
 Container struct for SDIO pinout
 */
@@ -300,5 +302,21 @@ impl<'file, 'hw> File<'file, 'hw> {
 
         // Return total bytes read
         Ok(total)
+    }
+
+    pub async fn read_to_arena<'a>(&mut self, arena: *mut AssetArena<'a>) -> Result<&'a mut [u8], &'static str> {
+        let mut arena = unsafe { &mut *arena };
+
+        // Get the file size first
+        let size = self.interface.seek(End(0)).await.expect("Could not read file size") as usize;
+
+        // Use this to get an area out of the arena
+        let mut buffer = arena.alloc(size).ok_or("Not enough space in AssetArena")?;
+        
+        // Read into this buffer
+        self.read(buffer).await?;
+
+        // Return the buffer
+        Ok(buffer)
     }
 }
