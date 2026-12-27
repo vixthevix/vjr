@@ -23,7 +23,20 @@ use embedded_graphics_core::{
     prelude::RawData
 };
 
-// use esp_hal::gpio::Output;
+use esp_hal::{
+    sdmmc,
+    gpio::{
+        Level,
+        Output,
+        OutputConfig,
+        Input,
+        InputConfig,
+        Pull,
+    }
+};
+
+use core::mem::MaybeUninit;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 //use embassy_sync::{
 //    channel::{
@@ -42,18 +55,30 @@ use static_cell::StaticCell;
 pub mod video;
 pub mod trig;
 pub mod matrix;
+pub mod sdio;
 
 // vjr crates
 use crate::{
     video::{
-        display::*,
+        display::{
+            Display,
+            DisplayPinout,
+            DISPLAY_CMD_BUFFER_SIZE,
+        },
         sprite::*,
         renderer::*,
         pusher::*,
         scene::*,
     },
+    sdio::{
+        prelude::{
+            Sdio,
+            SdioPinout,
+            WriteMode,
+        },
+        asset::*
+    },
     matrix::{
-        // prelude::*,
         camera::*,
         projection::*,
     },
@@ -160,11 +185,28 @@ display_cmd_buffer_new!(DISPLAY_CMD_BUFFER);
 
 // Images
 const APPLE_VIMG: &[u8] = include_bytes!("../files/images/appl.vimg");
+const VFONT_VIMG: &[u8] = include_bytes!("../files/fonts/v-font-small-2.vfont");
 const CSM_VIMG  : &[u8] = include_bytes!("../files/images/csm_movie.vimg");
-const VFONT_VIMG     : &[u8] = include_bytes!("../files/fonts/v-font-small-2.vfont");
 
 // Fonts
 static FONT: StaticCell<Font<'static>> = StaticCell::new();
+
+// Byte slices for unusued DRAM2 used by bootloader
+const RECLAIMED_SIZE: usize = 98_768;
+#[esp_hal::ram(reclaimed)]
+static mut RECLAIMED_RAM: MaybeUninit<[u8; RECLAIMED_SIZE]> = MaybeUninit::uninit();
+
+fn unlock_dram2() -> &'static mut [u8] {
+    // Static boolean checks for reclaim
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    assert!(!TAKEN.swap(true, Ordering::AcqRel), "reclaimed RAM already taken");
+
+    unsafe {
+        let ptr = (&raw mut RECLAIMED_RAM).cast::<u8>();
+        ptr.write_bytes(0, RECLAIMED_SIZE);
+        core::slice::from_raw_parts_mut(ptr, RECLAIMED_SIZE)
+    }
+}
 
 #[allow(
     clippy::large_stack_frames,
@@ -180,7 +222,7 @@ async fn main(spawner: Spawner) {
     
     // Set up ESP32 pins
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
-    let peripherals = esp_hal::init(config);
+    let mut peripherals = esp_hal::init(config);
     
     // Allocate a heap (unused)
     // esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 98768);
@@ -221,6 +263,42 @@ async fn main(spawner: Spawner) {
     // VJR SETUP                                //
     ///////////////////////////////////////////////
     
+    // SD card setup    
+    let _d0_pullup = Output::new(peripherals.GPIO22, Level::High, OutputConfig::default());
+    embassy_time::Timer::after_millis(10).await;
+    let pinout      = sdio_pinout_new!(peripherals);
+    let controller  = sdmmc::SdHostController::new(peripherals.SDHOST, sdmmc::Config::default()).unwrap(); 
+    let mut sdio    = Sdio::new(pinout, &controller).await.unwrap();
+    
+    info!("SD card loaded properly");
+    
+    // Load up an arena to read files into
+    // let mut arena = [0u8; 512 * 4];
+    let mut arena = unlock_dram2();
+    let mut assets = AssetArena::from(&mut arena);
+
+
+    // Read a file!
+    sdio.ls().await.unwrap();
+    // let mut file = sdio.open_file("test_file.txt").await.unwrap();
+    // file.read(&mut file_contents).await.unwrap();
+    
+    let mut file_contents = sdio
+        .open_file("test_file.txt").await.unwrap()
+        .read_to_arena(&mut assets).await.unwrap();
+    
+    info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
+    
+    // Write a file
+    let mut file = sdio.open_file("greatjaggi.gif").await.unwrap();
+    // file.write(b"WE,NEED,TO,KILL,GREAT,JAGGI,", WriteMode::Append).await.unwrap();
+    let mut file_contents = assets.alloc(512).unwrap();
+    file.read(&mut file_contents).await.unwrap();
+    // info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
+    
+    // Create a file
+    // let _ = sdio.create_file("save_1.bin").await.unwrap();
+
     // Display setup
     let pinout      = display_pinout_new!(peripherals);
     let cmd_buffer  = display_cmd_buffer_init!(DISPLAY_CMD_BUFFER);
@@ -270,19 +348,51 @@ async fn main(spawner: Spawner) {
         // .with_texture(GOLDSHIP_VIMG);
         .with_texture(APPLE_VIMG);
     
-    let mut circle_image = Ngon::new(16, Coord2D::new(100, 100), 50)
+    let mut circle_image = Ngon::new(16, Coord2D::new(200, 100), 50)
         //.with_texture(GOLDSHIP_VIMG);
         .with_texture(CSM_VIMG);
     
     // Font and text displayed
     let font: &'static Font<'static> = FONT.init(Font::new(VFONT_VIMG));
-    //let mut text = Text::new(&font, Coord2D::new(5, 50)).with_size(2.0).with_colour(RGB::YELLOW);
-    //text.set_str("Kill\nGreat\nJaggi");
     
+    let mut text = Text::new(&font, Coord2D::new(5, 50)).with_size(1.0).with_colour(RGB::BLUE);
+    text.set_str(str::from_utf8(&file_contents).unwrap());
+    //text.set_str("Hello world");
+    // info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
+
     // On-screen FPS tracker
     let mut fps_tracker = Text::new(&font, Coord2D::new(110, 0)).with_size(2.0).with_colour(RGB::WHITE);
     fps_tracker.set_str("FPS: 00");
     
+
+    
+    // Just to check if we have an SD card inserted...
+    // let mut sdio = match sdio {
+    //     Ok(device) => {
+    //         info!("SD card detected");
+    //         device
+    //     },
+    //     Err(error) => {
+    //         info!("Cannot read SD card: {error:?}");
+    //     }
+    // };
+
+//    let mut sector0 = [0u8; 512];
+//    sdio.read(0, &mut sector0)
+//        .await
+//        .expect("Failed to read block 0");
+//
+//    // Bytes 510 and 511 must be 0x55, 0xAA on any valid MBR or FAT32 boot sector
+//    info!(
+//        "Block 0 signature: {:#04x} {:#04x}",
+//        sector0[510], sector0[511]
+//    );
+//
+//    // Check partition 1's starting LBA (bytes 454..458, little-endian)
+//    let part1_lba = u32::from_le_bytes(sector0[454..458].try_into().unwrap());
+//    let part1_type = sector0[450];
+//    info!("Partition 1 type: {:#04x}, start LBA: {}", part1_type, part1_lba);
+
     // Construct our projection and camera
     let projection = Projection::new_2D(1.0);
     let camera     = Camera::new(0, 0, -50);
@@ -295,10 +405,10 @@ async fn main(spawner: Spawner) {
     home_scene.add(&mut quad);
     home_scene.add(&mut image);
     home_scene.add(&mut circle_image);
-    // home_scene.add(&mut text);
+    home_scene.add(&mut text);
     home_scene.add(&mut fps_tracker);
 
-    info!("{:#?}", ngon);
+    // info!("{:#?}", ngon);
     
     // Rotational data
     let angle = ANGLE_90 >> 3; // ~10 degrees
@@ -333,7 +443,7 @@ async fn main(spawner: Spawner) {
             }
 
             ticks.next().await;
-            //embassy_futures::yield_now().await;
+            // embassy_futures::yield_now().await;
         }
         
 //        loop { // Background BIOS

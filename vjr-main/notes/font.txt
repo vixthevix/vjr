@@ -6,39 +6,45 @@ A Font will be a kind of Sprite. Maybe not called a Font but for now, yeah.
 
 Not goint to use like a ttf or anything like that I don't think. Instead, using bitmap fonts is the way.
 
-Two files needed: the VIMG fontsheet, and a Meta file.
+New file format, VFONT.
 
-This Meta file contains the dimensions of each font (to evenly divide the fontsheet), and a list of the characters available, sorted in fontsheet order. However, this may eat up a bit of data, so it may be that characters are
-limited to ASCII and must be sorted in ASCII ordering.
+Header structure:
 
-If not too much memory is eaten, we could use a hashmap of characters to uv values.
+    "VFONT" guard
+    Image width     (2 bytes)
+    Image height    (2 bytes)
+    Glyph width     (2 bytes)
+    Glyph height    (2 bytes)
+    Glyphs per cols (2 bytes)
+    Glyphs per rows (2 bytes)
+    "VFONT" guard
 
-actually no just use an array and treat each index as ASCII value. The metadata informs what characters are available for printing.
+The texture acts like a bitmap image, with a 1 bit resolution (i.e. each pixel is represented by a bit). This
+greatly reduces file sizes and allows for background transparency and a customizable colour.
 
+The fontsheet now requires all printable ascii characters present, starting from '!'. 
 
-###################
-# METADATA FORMAT #
-###################
-
-Metadata consists of:
-	character height + width in px
-	list of each character available
+We could use a hashmap of characters to uv values for future UTF-8 characters, which may include needing a Meta
+file, but that's out of scope for the dissertation.
 
 
 #################
 # STRUCT FORMAT #
 #################
 
-So it will be more like a Text struct.
+Font struct
+	- VFONT fontsheet reference
+	- Fontsheet image dimensions
+    - Glyph dimensions
+    - ASCII array containing (u, v) values
 
-	- actual text, u8 array, 64 characters max.
+Text struct.
+	- actual text, u8 array, with character limit. 
 	- start (x, y)
 	- Font reference
 	- text size
+    - text colour
+    - matrix + translation data
 
-Actually, also have a Font struct
-
-	- VIMG spritesheet
-	- ASCII array containing (u, v) values
 
 
