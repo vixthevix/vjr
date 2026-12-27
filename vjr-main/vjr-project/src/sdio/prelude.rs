@@ -154,7 +154,7 @@ impl<'a> Sdio<'a> {
         embassy_time::Timer::after_millis(250).await;
         // info!("card present: {}", slot.is_card_present());
         // For the block device, use embassy's Delay and 25 MHz Default bus speed
-        let mut block_device = DefaultBlockDevice::new(slot, Delay, 400_000).await.expect("Could not initialise block device"); 
+        let mut block_device = DefaultBlockDevice::new(slot, Delay, 25_000_000).await.expect("Could not initialise block device"); 
         
         // Validate the block device for FAT32 correctness
         // Sector 0 (also called Master Boot Record or MBR) holds the init of the filesystem.

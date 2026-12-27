@@ -65,6 +65,17 @@ extern crate alloc;
 
 /*
 Container struct for pinout
+
+3v3
+gnd
+cs
+res
+dc
+mosi
+sck
+led
+
+
 */
 pub struct DisplayPinout<'a> {
     pub spi3: esp_hal::peripherals::SPI3  <'a>, 

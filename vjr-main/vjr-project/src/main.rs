@@ -35,6 +35,9 @@ use esp_hal::{
     }
 };
 
+use core::mem::MaybeUninit;
+use core::sync::atomic::{AtomicBool, Ordering};
+
 //use embassy_sync::{
 //    channel::{
 //        Channel,
@@ -182,11 +185,28 @@ display_cmd_buffer_new!(DISPLAY_CMD_BUFFER);
 
 // Images
 const APPLE_VIMG: &[u8] = include_bytes!("../files/images/appl.vimg");
+const VFONT_VIMG: &[u8] = include_bytes!("../files/fonts/v-font-small-2.vfont");
 const CSM_VIMG  : &[u8] = include_bytes!("../files/images/csm_movie.vimg");
-const VFONT_VIMG     : &[u8] = include_bytes!("../files/fonts/v-font-small-2.vfont");
 
 // Fonts
 static FONT: StaticCell<Font<'static>> = StaticCell::new();
+
+// Byte slices for unusued DRAM2 used by bootloader
+const RECLAIMED_SIZE: usize = 98_768;
+#[esp_hal::ram(reclaimed)]
+static mut RECLAIMED_RAM: MaybeUninit<[u8; RECLAIMED_SIZE]> = MaybeUninit::uninit();
+
+fn unlock_dram2() -> &'static mut [u8] {
+    // Static boolean checks for reclaim
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    assert!(!TAKEN.swap(true, Ordering::AcqRel), "reclaimed RAM already taken");
+
+    unsafe {
+        let ptr = (&raw mut RECLAIMED_RAM).cast::<u8>();
+        ptr.write_bytes(0, RECLAIMED_SIZE);
+        core::slice::from_raw_parts_mut(ptr, RECLAIMED_SIZE)
+    }
+}
 
 #[allow(
     clippy::large_stack_frames,
@@ -253,7 +273,8 @@ async fn main(spawner: Spawner) {
     info!("SD card loaded properly");
     
     // Load up an arena to read files into
-    let mut arena = [0u8; 512 * 4];
+    // let mut arena = [0u8; 512 * 4];
+    let mut arena = unlock_dram2();
     let mut assets = AssetArena::from(&mut arena);
 
 
@@ -273,21 +294,21 @@ async fn main(spawner: Spawner) {
     // file.write(b"WE,NEED,TO,KILL,GREAT,JAGGI,", WriteMode::Append).await.unwrap();
     let mut file_contents = assets.alloc(512).unwrap();
     file.read(&mut file_contents).await.unwrap();
-    info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
+    // info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
     
     // Create a file
-    let _ = sdio.create_file("save_1.bin").await.unwrap();
+    // let _ = sdio.create_file("save_1.bin").await.unwrap();
 
     // Display setup
-    // let pinout      = display_pinout_new!(peripherals);
-    // let cmd_buffer  = display_cmd_buffer_init!(DISPLAY_CMD_BUFFER);
-    // let dma_channel = peripherals.DMA_SPI3;
-    // let mut display = Display::new(pinout, dma_channel, cmd_buffer);
-    // 
-    // // Direct communication with screen
-    // let pusher = HomePusher::new(&mut display);
-    // 
-    // let mut renderer = Renderer::new(pusher);
+    let pinout      = display_pinout_new!(peripherals);
+    let cmd_buffer  = display_cmd_buffer_init!(DISPLAY_CMD_BUFFER);
+    let dma_channel = peripherals.DMA_SPI3;
+    let mut display = Display::new(pinout, dma_channel, cmd_buffer);
+    
+    // Direct communication with screen
+    let pusher = HomePusher::new(&mut display);
+    
+    let mut renderer = Renderer::new(pusher);
     
     
     // Setup some shapes
@@ -333,9 +354,12 @@ async fn main(spawner: Spawner) {
     
     // Font and text displayed
     let font: &'static Font<'static> = FONT.init(Font::new(VFONT_VIMG));
-    //let mut text = Text::new(&font, Coord2D::new(5, 50)).with_size(2.0).with_colour(RGB::YELLOW);
-    //text.set_str("Kill\nGreat\nJaggi");
     
+    let mut text = Text::new(&font, Coord2D::new(5, 50)).with_size(1.0).with_colour(RGB::BLUE);
+    text.set_str(str::from_utf8(&file_contents).unwrap());
+    //text.set_str("Hello world");
+    // info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
+
     // On-screen FPS tracker
     let mut fps_tracker = Text::new(&font, Coord2D::new(110, 0)).with_size(2.0).with_colour(RGB::WHITE);
     fps_tracker.set_str("FPS: 00");
@@ -381,7 +405,7 @@ async fn main(spawner: Spawner) {
     home_scene.add(&mut quad);
     home_scene.add(&mut image);
     home_scene.add(&mut circle_image);
-    // home_scene.add(&mut text);
+    home_scene.add(&mut text);
     home_scene.add(&mut fps_tracker);
 
     // info!("{:#?}", ngon);
@@ -402,14 +426,14 @@ async fn main(spawner: Spawner) {
     // Main loop
     loop {
         loop { // Home menu
-            // triangle.rotate_by(angle);
-            // circle_image.rotate_around(pivot, counter_angle);
-            // circle_image.rotate_by(angle);
+            triangle.rotate_by(angle);
+            circle_image.rotate_around(pivot, counter_angle);
+            circle_image.rotate_by(angle);
 
-            // lt_moving_coord.x = (lt_moving_coord.x + 5) % 300;
-            // long_triangle.move_vertex_to(1, lt_moving_coord);
+            lt_moving_coord.x = (lt_moving_coord.x + 5) % 300;
+            long_triangle.move_vertex_to(1, lt_moving_coord);
             
-            // renderer.draw_scene(&mut home_scene, &camera).await;
+            renderer.draw_scene(&mut home_scene, &camera).await;
             
             cur_frames += 1;
             if timer.elapsed().as_millis() >= 1000 {
