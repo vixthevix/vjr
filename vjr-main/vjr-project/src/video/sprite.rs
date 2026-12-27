@@ -41,7 +41,7 @@ use heapless::{
     String,
 };
 
-// use log::info;
+use log::info;
 
 /*
 Base trait for all sprites that can be drawn to the screen.
@@ -1439,7 +1439,7 @@ impl<'a> Font<'a> {
 
 
 pub struct Text<'a> {
-    pub raw: String<16>,
+    pub raw: String<64>,
 
     font: &'a Font<'a>,
     size: f32,
@@ -1509,8 +1509,16 @@ impl<'a> Text<'a> {
     }
 
     pub fn set_str(&mut self, string: &str) {
+        // info!("String says:\n{}\n Size is {} bytes", string, string.len()); 
+        
+        let input = if string.len() > self.raw.capacity() {
+            str::from_utf8(&string.as_bytes()[0..self.raw.capacity()]).unwrap()
+        } else {
+            string
+        };
+
         self.raw.clear();
-        let _ = self.raw.push_str(string);
+        let _ = self.raw.push_str(input);
     }
     
     pub fn set_fmt(&mut self, args: Arguments<'a>) {

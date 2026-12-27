@@ -1,0 +1,66 @@
+#######################
+# WHAT IS SD STORAGE? #
+#######################
+
+Secure Digital storage, more commonly called SD cards, is a properietary, non-volatile, Flash memory format.
+
+A long history of storage format battles between companies and improvements on desgins have resulted in SD cards
+being one of the most commonly used mediums today. 
+Improvements include: physical durability, a write-protect switch, IO speed and a digital rights management feature.
+
+Short history:
+
+Miniature Card, SmartMedia -> CompactFlash -> Memory Stick, xD Picture Card -> MultiMediaCard -> SD card.
+
+SD cards come in a variety of storage sizes (ranging from a couple GB to Terabytes), as well as physical sizes
+(normal, Mini, Micro).
+
+
+#################
+# WHAT IS SDIO? #
+#################
+
+SDIO is a protocol used to communicate with SD cards. The alternative is SPI, but the specialised SDIO is faster,
+and can have a higher data bandwidth.
+
+SDIO uses the following datalines:
+
+    - CMD => Main communication channel for transferring commands to execute on the SD card.
+    - CLK => Clock channel, for synchronizing IO.
+    - DAT => Datalines for transferring bulk data from SD card to microcontroller (I think).
+
+SDIO comes in two flavours, 1-bit and 4-bit. With 1-bit, only a single dataline is used (usually D0), while the
+other datalines are either unused or used for interrupts. With 4-bit, all datalines are used for data transfers.
+
+We will first master 1-bit, then try and do 4-bit.
+
+
+################
+# STORING ROMS #
+################
+
+The SD card will be the main storage medium for ROMs we can load into the vjr.
+
+Formatted as FAT32 because it has good rust library support and its cons (max file read of ~4GiB) shouldn't
+really affect us (unless your game stores an asset that is THAT huge or bigger, which... okay).
+
+A ROM folder would look like this:
+
+    - main.bin  => The machine code to run on the ESP32.
+    - meta      => Meta file with ROM name, description, other stuff.
+    - logo.vimg => ROM logo to be displayed on the Home screen (optional).
+    - assets    => Folder with data the ROM uses. System calls for resources always look in this folder.
+
+
+####################
+# SDIO ABSTRACTION #
+####################
+
+For the vjr, we need a struct that essentially already has a communication link with the SD card and can read
+and write to files. This is already a lot of abstraction, so we use libraries to set up the communication layer.
+
+This struct communicates with the SD card asynchronously. This is the first struct we will use that will be
+doing stuff inside an embassy executor task, most likely?
+
+
+
