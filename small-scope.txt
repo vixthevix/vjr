@@ -1,11 +1,10 @@
 
-This highlights the vjr for a smaller scope, in case I get to do it for my third year at uni.
-
-Hardware:
-    (MUST)
-    Screen
-    Speakers
-    Buttons
+// This highlights the vjr for a smaller scope, in case I get to do it for my third year at uni.
+// Hardware:
+//     (MUST)
+//     Screen
+//     Speakers
+//     Buttons
         D-Pad, face buttons, home button, idk if enough space for start and select
     Shoulder buttons (Hall effect sensors)
     Circle pads (from 3DS)
