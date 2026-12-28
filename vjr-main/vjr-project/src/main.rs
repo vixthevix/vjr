@@ -56,6 +56,7 @@ pub mod video;
 pub mod trig;
 pub mod matrix;
 pub mod sdio;
+pub mod input;
 
 // vjr crates
 use crate::{
@@ -85,6 +86,9 @@ use crate::{
     trig::{
         sine::*,
     },
+    input::{
+        button::*
+    }
 };
 
 
@@ -263,41 +267,47 @@ async fn main(spawner: Spawner) {
     // VJR SETUP                                //
     ///////////////////////////////////////////////
     
-    // SD card setup    
-    let _d0_pullup = Output::new(peripherals.GPIO22, Level::High, OutputConfig::default());
-    embassy_time::Timer::after_millis(10).await;
-    let pinout      = sdio_pinout_new!(peripherals);
-    let controller  = sdmmc::SdHostController::new(peripherals.SDHOST, sdmmc::Config::default()).unwrap(); 
-    let mut sdio    = Sdio::new(pinout, &controller).await.unwrap();
-    
-    info!("SD card loaded properly");
-    
-    // Load up an arena to read files into
-    // let mut arena = [0u8; 512 * 4];
-    let mut arena = unlock_dram2();
-    let mut assets = AssetArena::from(&mut arena);
+    // // SD card setup    
+    // let _d0_pullup = Output::new(peripherals.GPIO22, Level::High, OutputConfig::default());
+    // embassy_time::Timer::after_millis(10).await;
+    // let pinout      = sdio_pinout_new!(peripherals);
+    // let controller  = sdmmc::SdHostController::new(peripherals.SDHOST, sdmmc::Config::default()).unwrap(); 
+    // let mut sdio    = Sdio::new(pinout, &controller).await.unwrap();
+    // 
+    // info!("SD card loaded properly");
+    // 
+    // // Load up an arena to read files into
+    // // let mut arena = [0u8; 512 * 4];
+    // let mut arena = unlock_dram2();
+    // let mut assets = AssetArena::from(&mut arena);
 
 
-    // Read a file!
-    sdio.ls().await.unwrap();
-    // let mut file = sdio.open_file("test_file.txt").await.unwrap();
-    // file.read(&mut file_contents).await.unwrap();
-    
-    let mut file_contents = sdio
-        .open_file("test_file.txt").await.unwrap()
-        .read_to_arena(&mut assets).await.unwrap();
-    
-    info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
-    
-    // Write a file
-    let mut file = sdio.open_file("greatjaggi.gif").await.unwrap();
-    // file.write(b"WE,NEED,TO,KILL,GREAT,JAGGI,", WriteMode::Append).await.unwrap();
-    let mut file_contents = assets.alloc(512).unwrap();
-    file.read(&mut file_contents).await.unwrap();
+    // // Read a file!
+    // sdio.ls().await.unwrap();
+    // // let mut file = sdio.open_file("test_file.txt").await.unwrap();
+    // // file.read(&mut file_contents).await.unwrap();
+    // 
+    // let mut file_contents = sdio
+    //     .open_file("test_file.txt").await.unwrap()
+    //     .read_to_arena(&mut assets).await.unwrap();
+    // 
     // info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
+    // 
+    // // Write a file
+    // let mut file = sdio.open_file("greatjaggi.gif").await.unwrap();
+    // // file.write(b"WE,NEED,TO,KILL,GREAT,JAGGI,", WriteMode::Append).await.unwrap();
+    // let mut file_contents = assets.alloc(512).unwrap();
+    // file.read(&mut file_contents).await.unwrap();
+    // // info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
+    // 
+    // // Create a file
+    // // let _ = sdio.create_file("save_1.bin").await.unwrap();
     
-    // Create a file
-    // let _ = sdio.create_file("save_1.bin").await.unwrap();
+    
+    // Input setup
+    let pinout = button_pinout_new!(peripherals);
+    let (mut a_but, mut b_but) = Button::new(pinout);
+
 
     // Display setup
     let pinout      = display_pinout_new!(peripherals);
@@ -310,6 +320,7 @@ async fn main(spawner: Spawner) {
     
     let mut renderer = Renderer::new(pusher);
     
+    let crimson = Display::rgb(220, 20, 60);
     
     // Setup some shapes
     let mut ngon = Ngon::new(32, Coord2D::new(160, 60), 45)
@@ -317,11 +328,11 @@ async fn main(spawner: Spawner) {
             Display::rgb(220, 20, 60),
             Display::rgb(255, 255, 255)
         );
-
+    
     let mut triangle = Ngon::new(3, Coord2D::new(40, 30), 20)
         .with_colour(
-            Display::rgb(255, 255, 255),
-            Display::rgb(220, 20, 60) 
+            RGB::WHITE,
+            crimson,
         );
     
     // Proper triangle struct
@@ -356,8 +367,8 @@ async fn main(spawner: Spawner) {
     let font: &'static Font<'static> = FONT.init(Font::new(VFONT_VIMG));
     
     let mut text = Text::new(&font, Coord2D::new(5, 50)).with_size(1.0).with_colour(RGB::BLUE);
-    text.set_str(str::from_utf8(&file_contents).unwrap());
-    //text.set_str("Hello world");
+    // text.set_str(str::from_utf8(&file_contents).unwrap());
+    text.set_str("Hello world");
     // info!("file contents:\n{}\n", str::from_utf8(&file_contents).unwrap());
 
     // On-screen FPS tracker
@@ -407,8 +418,7 @@ async fn main(spawner: Spawner) {
     home_scene.add(&mut circle_image);
     home_scene.add(&mut text);
     home_scene.add(&mut fps_tracker);
-
-    // info!("{:#?}", ngon);
+    
     
     // Rotational data
     let angle = ANGLE_90 >> 3; // ~10 degrees
@@ -426,9 +436,23 @@ async fn main(spawner: Spawner) {
     // Main loop
     loop {
         loop { // Home menu
+            // Input update
+            a_but.update();
+            b_but.update();
+            
+            if a_but.is_pressed() {
+                circle_image.rotate_around(pivot, counter_angle);
+                circle_image.rotate_by(angle);
+            }
+            
+            if b_but.is_pressed() {
+                triangle.set_colour(crimson, RGB::WHITE);
+            }
+            else {
+                triangle.set_colour(RGB::WHITE, crimson);
+            }
+
             triangle.rotate_by(angle);
-            circle_image.rotate_around(pivot, counter_angle);
-            circle_image.rotate_by(angle);
 
             lt_moving_coord.x = (lt_moving_coord.x + 5) % 300;
             long_triangle.move_vertex_to(1, lt_moving_coord);

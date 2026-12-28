@@ -64,7 +64,7 @@ Container struct for SDIO pinout
 pub struct SdioPinout<'a> {
     pub cmd   : esp_hal::peripherals::GPIO15<'a>,
     pub clk   : esp_hal::peripherals::GPIO14<'a>,
-    pub det   : esp_hal::peripherals::GPIO34<'a>,
+    // pub det   : esp_hal::peripherals::GPIO34<'a>,
     pub dat0  : esp_hal::peripherals::GPIO2 <'a>,
 }
 
@@ -75,7 +75,6 @@ macro_rules! sdio_pinout_new {
         SdioPinout {
             cmd   : $p.GPIO15,
             clk   : $p.GPIO14,
-            det   : $p.GPIO34,
             dat0  : $p.GPIO2 ,
         }
     };

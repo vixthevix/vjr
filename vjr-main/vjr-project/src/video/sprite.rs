@@ -805,6 +805,10 @@ impl<'a> Ngon<'a> {
             ..self
         }
     }
+    
+    pub fn set_colour(&mut self, fill: RGB, outline: RGB) {
+        self.texture = Some(Texture::Colour(fill, outline));
+    }
 
     pub fn with_texture(mut self, data: &'a [u8]) -> Self {
         // Wrap in Image and calculate UV coordinates
@@ -1055,6 +1059,10 @@ impl<'a> Triangle<'a> {
             texture: Some(Texture::Colour(fill, outline)),
             ..self
         }
+    }
+
+    pub fn set_colour(&mut self, fill: RGB, outline: RGB) {
+        self.texture = Some(Texture::Colour(fill, outline));
     }
     
     pub fn move_vertex_to(&mut self, vertex: u8, coord: Coord2D) {
